@@ -1,0 +1,271 @@
+
+import numpy as np
+import matplotlib.pyplot as plt
+
+# Задаём индивидуальный номер
+N = 29
+
+# Задаём узлы
+x = np.array([0, 1, 2, 3], dtype=float)
+
+# Вычисляем значения функции в узлах
+y = np.array([
+    1.0 + (N % 3) * 0.5,
+    2.5 - (N % 4) * 0.3,
+    0.5 + (N % 5) * 0.4,
+    4.0 - (N % 2) * 1.0
+])
+
+print("Значения функции в узлах:")
+for i in range(len(x)):
+    print(f"x{i} = {x[i]:.0f}, f(x{i}) = {y[i]:.2f}")
+
+# Составляем матрицу коэффициентов СЛАУ
+A = np.array([
+    [xi**3, xi**2, xi, 1] for xi in x
+], dtype=float)
+
+print("\nМатрица A:")
+print(A)
+
+# Проверяем определитель матрицы
+det = np.linalg.det(A)
+print("\nОпределитель матрицы:", round(det, 5))
+
+if abs(det) < 1e-10:
+    raise ValueError("Определитель равен нулю, нет единственного решения")
+
+# Решаем СЛАУ методом Гаусса
+n = len(y)
+M = np.column_stack((A, y))
+
+# Прямой ход с выбором главного элемента
+for k in range(n):
+    max_row = k + np.argmax(abs(M[k:, k]))
+    M[[k, max_row]] = M[[max_row, k]] 
+
+    if abs(M[k, k]) < 1e-12:
+        raise ValueError("Нулевой ведущий элемент")
+
+    for i in range(k + 1, n):
+        factor = M[i, k] / M[k, k]
+        M[i, k:] -= factor * M[k, k:]
+
+# Обратный ход
+a = np.zeros(n)
+
+for i in range(n - 1, -1, -1):
+    a[i] = (
+        M[i, -1] - np.dot(M[i, i+1:n], a[i+1:n])
+    ) / M[i, i]
+
+print("\nКоэффициенты многочлена:")
+for i in range(n):
+    print(f"a{3-i} = {a[i]:.6f}")
+
+# Проверяем значения в узлах
+print("\nПроверка:")
+for i in range(n):
+    result = np.polyval(a, x[i])
+    print(f"P({x[i]:.0f}) = {result:.6f}, f(x{i}) = {y[i]:.6f}")
+
+# Задаём функцию полученного многочлена
+def f(x):
+    return np.polyval(a, x)
+
+
+# ЭТАП 2. ЧИСЛЕННОЕ ИНТЕГРИРОВАНИЕ
+
+# Границы интегрирования
+left = 0
+right = 3
+
+# Вычисляем точный интеграл по Ньютону-Лейбницу
+a3, a2, a1, a0 = a
+
+def F(x):
+    return (a3 * x**4 / 4
+            + a2 * x**3 / 3
+            + a1 * x**2 / 2
+            + a0 * x)
+
+I_exact = F(right) - F(left)
+print(f"\nТочный интеграл: {I_exact:.10f}")
+
+
+# Метод левых прямоугольников
+def left_rectangles(n):
+    h = (right - left) / n
+    result = 0
+
+    for i in range(n):
+        xi = left + i * h
+        result += f(xi)
+
+    return result * h
+
+
+# Метод правых прямоугольников
+def right_rectangles(n):
+    h = (right - left) / n
+    result = 0
+
+    for i in range(1, n + 1):
+        xi = left + i * h
+        result += f(xi)
+
+    return result * h
+
+
+# Метод Симпсона 3/8
+def simpson_38(n):
+    if n % 3 != 0:
+        raise ValueError("Для Симпсона 3/8 n должно быть кратно 3")
+
+    h = (right - left) / n
+    result = f(left) + f(right)
+
+    for i in range(1, n):
+        xi = left + i * h
+
+        if i % 3 == 0:
+            result += 2 * f(xi)
+        else:
+            result += 3 * f(xi)
+
+    return result * 3 * h / 8
+
+
+# Объединяем методы
+methods = {
+    "Левые прямоугольники": left_rectangles,
+    "Правые прямоугольники": right_rectangles,
+    "Симпсон 3/8": simpson_38
+}
+
+# Расчёт для n = 6 и n = 12
+print("\nЧисленное интегрирование:")
+print(f"{'Метод':<25} {'n':<6} {'Интеграл':<16} {'Погрешность'}")
+
+for name, method in methods.items():
+    for count in [6, 12]:
+        result = method(count)
+        error = abs(I_exact - result)
+
+        print(f"{name:<25} {count:<6} "
+              f"{result:<16.10f} {error:.10e}")
+
+
+# ЭТАП 3. АНАЛИЗ СХОДИМОСТИ
+
+# Задаём количество разбиений
+n_values = np.array([6, 12, 24, 48, 96])
+h_values = (right - left) / n_values
+
+# Теоретические порядки сходимости
+orders = {
+    "Левые прямоугольники": 1,
+    "Правые прямоугольники": 1,
+    "Симпсон 3/8": 4
+}
+
+errors = {}
+slopes = {}
+
+print("\nАнализ сходимости:")
+
+for name, method in methods.items():
+    method_errors = []
+
+    for count in n_values:
+        result = method(int(count))
+        error = abs(I_exact - result)
+        method_errors.append(error)
+
+    method_errors = np.array(method_errors)
+    errors[name] = method_errors
+
+    print(f"\n{name}")
+    for count, error in zip(n_values, method_errors):
+        print(f"n = {count:<3} погрешность = {error:.10e}")
+
+    # Исключаем ошибки машинного округления
+    mask = method_errors > 1e-10
+
+    if np.sum(mask) >= 2:
+        # Находим наклон прямой методом наименьших квадратов
+        p, log_C = np.polyfit(
+            np.log(h_values[mask]),
+            np.log(method_errors[mask]),
+            1
+        )
+
+        slopes[name] = p
+
+        print(f"Теоретический порядок: {orders[name]}")
+        print(f"Найденный порядок: {p:.4f}")
+    else:
+        slopes[name] = None
+
+        print("Погрешность на уровне машинного округления")
+        print("Наклон прямой не определяется")
+
+
+# ГРАФИК 1. ГЕОМЕТРИЯ ИНТЕГРАЛА
+
+x_graph = np.linspace(left, right, 400)
+y_graph = f(x_graph)
+
+plt.figure(figsize=(9, 5))
+
+plt.plot(x_graph, y_graph, label="P(x)")
+plt.scatter(x, y, color="red", s=70,
+            label="Исходные узлы", zorder=3)
+
+# Закрашиваем область под графиком
+plt.fill_between(x_graph, y_graph, 0, alpha=0.3,
+                 label="Площадь интеграла")
+
+# Подписываем исходные точки
+for i in range(len(x)):
+    plt.annotate(
+        f"({x[i]:.0f}; {y[i]:.1f})",
+        (x[i], y[i]),
+        xytext=(5, 8),
+        textcoords="offset points"
+    )
+
+plt.xlabel("x")
+plt.ylabel("P(x)")
+plt.title("Геометрический смысл интеграла")
+plt.grid(True)
+plt.legend()
+plt.tight_layout()
+
+
+# ГРАФИК 2. СХОДИМОСТЬ МЕТОДОВ
+
+plt.figure(figsize=(9, 5))
+
+for name in methods:
+    method_errors = errors[name]
+    mask = method_errors > 1e-10
+
+    if np.sum(mask) >= 2:
+        plt.loglog(
+            h_values[mask],
+            method_errors[mask],
+            marker="o",
+            label=f"{name}, p = {slopes[name]:.2f}"
+        )
+
+# У Симпсона погрешность практически нулевая
+# Поэтому log(0) не вычисляем
+plt.xlabel("Шаг h")
+plt.ylabel("Абсолютная погрешность")
+plt.title("Сходимость численных методов")
+plt.grid(True, which="both")
+plt.legend()
+plt.tight_layout()
+
+plt.show()
